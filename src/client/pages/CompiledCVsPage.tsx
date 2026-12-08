@@ -1,6 +1,7 @@
 import { api, API_BASE } from '../hooks/api';
 import { useState, useEffect } from 'react';
 import { useToast } from '../components/Toast';
+import ConfirmDialog from '../components/ConfirmDialog';
 import type { CompiledCV } from '../../shared/types';
 
 interface ValidationResult {
@@ -36,6 +37,9 @@ export default function CompiledCVsPage() {
   const [validationResult, setValidationResult] = useState<AtsValidationResult | null>(null);
   const [showValidationModal, setShowValidationModal] = useState(false);
   const [pendingDownloadId, setPendingDownloadId] = useState<number | null>(null);
+  // An edit the server refused because its dates are not grounded, held so it can be re-sent with
+  // acknowledge rather than being reported as a save that never happened.
+  const [pendingGrounding, setPendingGrounding] = useState<{ id: number; content: string; reason: string } | null>(null);
   const [assembling, setAssembling] = useState(false);
   const [assemblyJobs, setAssemblyJobs] = useState<any[]>([]);
   const [assemblyBlocks, setAssemblyBlocks] = useState<any[]>([]);
@@ -112,11 +116,46 @@ export default function CompiledCVsPage() {
     setEditMode(false);
   }
 
+  async function putContent(id: number, content: string, acknowledge?: string) {
+    const res = await api(`/api/compiled-cvs/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(acknowledge ? { content, acknowledge } : { content }),
+    });
+    if (res.ok) return { ok: true as const, row: (await res.json()) as CompiledCV };
+    const body = await res.json().catch(() => null);
+    return { ok: false as const, status: res.status, error: body?.error ?? `save failed (${res.status})` };
+  }
+
   async function saveEdit() {
     if (!selected) return;
-    await api(`/api/compiled-cvs/${selected.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: editContent }) });
+    const out = await putContent(selected.id, editContent);
+    if (!out.ok) {
+      // The old handler ignored the response and wrote the edit into local state, so a refusal
+      // looked like a saved CV that was never stored.
+      toast(out.error, 'error');
+      if (out.status === 409) setPendingGrounding({ id: selected.id, content: editContent, reason: out.error });
+      return;
+    }
+    setSelected(out.row);
+    setEditContent(out.row.content);
     setEditMode(false);
-    setSelected({ ...selected, content: editContent });
+    toast('CV saved');
+    load();
+  }
+
+  async function acknowledgeGrounding() {
+    if (!pendingGrounding) return;
+    const out = await putContent(pendingGrounding.id, pendingGrounding.content, 'confirmed_change');
+    setPendingGrounding(null);
+    if (!out.ok) {
+      toast(out.error, 'error');
+      return;
+    }
+    setSelected(out.row);
+    setEditContent(out.row.content);
+    setEditMode(false);
+    toast('Saved with the ungrounded dates acknowledged');
     load();
   }
 
@@ -160,6 +199,15 @@ export default function CompiledCVsPage() {
 
   return (
     <div>
+      <ConfirmDialog
+        open={pendingGrounding !== null}
+        title="Dates not supported by your records?"
+        message="No employment, education or project period covers what this CV states. Fix the dates on the Profile page instead, unless you are sure the CV is right and the records are behind."
+        confirmLabel="Save anyway"
+        onConfirm={acknowledgeGrounding}
+        onCancel={() => setPendingGrounding(null)}
+      />
+
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="page-title">Compiled CVs</h2>
