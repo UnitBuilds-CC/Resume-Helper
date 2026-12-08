@@ -132,4 +132,29 @@ describe('assembleCv', () => {
     const skills = ats.checkRequiredSections(text).find((r) => r.check === 'Skills Section');
     expect(skills?.status).toBe('pass');
   });
+
+  // Picking blocks alone is the normal path from the UI and from compile_cv_from_blocks. It used to
+  // drop the skills section, which the validator calls critical, so the default compile always failed.
+  it('infers the systems of the chosen blocks when the caller names none', async () => {
+    const { assembleCv, createJobPosting, createBlock } = await mods();
+    const ats = await import('../ats-validator.js');
+    const posting = (createJobPosting(db, { title: 'Engineer', company: 'Theta', content: 'Builds.' }) as any).id as number;
+    const sys = Number(db.prepare('INSERT INTO systems (name, description, industry) VALUES (?,?,?)')
+      .run('Elixir', 'Fault-tolerant process supervision.', 'software').lastInsertRowid);
+    const block = (createBlock(db, {
+      title: 'Supervision rewrite', content: 'Replaced the restart script with a supervision tree.',
+      system_ids: [sys],
+    }) as any).id as number;
+
+    const cv = assembleCv(db, { job_posting_id: posting, block_ids: [block] }) as any;
+    const text = (db.prepare('SELECT content FROM compiled_cvs WHERE id = ?').get(cv.id) as any).content;
+    expect(text).toContain('## Technical Skills');
+    expect(text).toContain('Elixir');
+    expect(ats.checkRequiredSections(text).find((r) => r.check === 'Skills Section')?.status).toBe('pass');
+
+    // Explicitly passing an empty list must still mean "no systems", not "infer them".
+    const bare = assembleCv(db, { job_posting_id: posting, block_ids: [block], system_ids: [] }) as any;
+    const bareText = (db.prepare('SELECT content FROM compiled_cvs WHERE id = ?').get(bare.id) as any).content;
+    expect(bareText).not.toContain('## Technical Skills');
+  });
 });

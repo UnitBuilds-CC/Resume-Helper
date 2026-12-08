@@ -48,10 +48,22 @@ export function assembleCv(db: Database.Database, choice: AssemblyChoice) {
   if (!templateCv) throw new StoreError('fill in the profile pad before compiling', ['GET /api/template-cv is empty'], 409);
 
   const blockIds = (choice.block_ids ?? []).map(Number);
-  const systemIds = (choice.system_ids ?? []).map(Number);
+  // An omitted system_ids means "use what the blocks carry"; an explicit empty list means the caller
+  // wants none. Collapsing the two would remove a section somebody asked to remove.
+  const systemsUnspecified = choice.system_ids === undefined;
+  let systemIds = (choice.system_ids ?? []).map(Number);
   if (!blockIds.length) throw new StoreError('select at least one achievement block to compile from');
 
   const blocks = selectByIds(db, 'blocks', blockIds, 'block_ids');
+  // A caller who chose blocks but named no systems still means the skills those blocks carry. Without
+  // this the section was skipped entirely, so every block-only compile - which is what the app's own
+  // assemble button and compile_cv_from_blocks produce by default - failed the validator's critical
+  // Skills Section check no matter how well the CV was tailored.
+  if (systemsUnspecified && !systemIds.length) {
+    systemIds = (db.prepare(
+      `SELECT DISTINCT system_id FROM block_systems WHERE block_id IN (${blockIds.map(() => '?').join(',')})`
+    ).all(...blockIds) as { system_id: number }[]).map((r) => r.system_id);
+  }
   const systems = selectByIds(db, 'systems', systemIds, 'system_ids');
   const education = choice.include_education === false ? [] : db.prepare('SELECT * FROM education ORDER BY sort_order ASC').all() as any[];
   const employment = choice.include_employment === false ? [] : db.prepare('SELECT * FROM employment ORDER BY sort_order ASC').all() as any[];
