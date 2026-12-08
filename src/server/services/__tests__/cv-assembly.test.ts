@@ -109,5 +109,27 @@ describe('assembleCv', () => {
     expect(text).not.toMatch(/^null$/m);
     expect(text).toContain('January 1, 2020');
     expect(text).not.toMatch(/[A-Z][a-z]+ 20\d{2}-\d{2}-\d{2}/);
+    // Employment used to render the start alone while education rendered a range, leaving an open-ended
+    // role and a finished one indistinguishable to whoever reads the CV.
+    expect(text).toContain('January 1, 2020 - Present');
+  });
+
+  // The two halves of the product disagreed: the assembler called the section "Technical Systems" and
+  // the validator only accepts skill, technologies or stack, so every assembled CV failed a check the
+  // validator itself labels critical. This pins the two together.
+  it('emits a skills heading its own ATS validator accepts', async () => {
+    const { assembleCv, createJobPosting, createBlock } = await mods();
+    const ats = await import('../ats-validator.js');
+    const posting = (createJobPosting(db, { title: 'Engineer', company: 'Eta', content: 'Builds.' }) as any).id as number;
+    const block = (createBlock(db, { title: 'Systems block', content: 'Owned the ingest service end to end.' }) as any).id as number;
+    const sys = Number(db.prepare('INSERT INTO systems (name, description, industry) VALUES (?,?,?)')
+      .run('Rust', 'Async runtime and service layer work.', 'software').lastInsertRowid);
+
+    const cv = assembleCv(db, { job_posting_id: posting, block_ids: [block], system_ids: [sys] }) as any;
+    const text = (db.prepare('SELECT content FROM compiled_cvs WHERE id = ?').get(cv.id) as any).content;
+    expect(text).toContain('## Technical Skills');
+
+    const skills = ats.checkRequiredSections(text).find((r) => r.check === 'Skills Section');
+    expect(skills?.status).toBe('pass');
   });
 });

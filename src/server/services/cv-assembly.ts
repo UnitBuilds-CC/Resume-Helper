@@ -66,7 +66,10 @@ export function assembleCv(db: Database.Database, choice: AssemblyChoice) {
   if (templateCv.summary) markdown += `## Summary\n${templateCv.summary}\n\n`;
 
   if (systems.length > 0) {
-    markdown += '## Technical Systems\n\n';
+    // Named "Technical Skills", not "Technical Systems": the ATS validator accepts a heading containing
+    // skill, technologies or stack, so every CV this assembler produced failed a check the validator
+    // itself labels critical, no matter how much of the skills table it rendered underneath.
+    markdown += '## Technical Skills\n\n';
     for (const sys of systems) {
       markdown += `### ${sys.name}\n`;
       if (sys.industry) markdown += `*${sys.industry}*\n\n`;
@@ -87,7 +90,9 @@ export function assembleCv(db: Database.Database, choice: AssemblyChoice) {
     markdown += '## Professional Experience\n\n';
     for (const emp of employment) {
       markdown += `### ${emp.title} — ${emp.company}\n`;
-      markdown += `*${renderLabel(emp)} | ${emp.location || ''}*\n\n`;
+      // Education rendered "start - end" while employment rendered the start alone, leaving an
+      // eight-month role and a current one indistinguishable to whoever reads the CV.
+      markdown += `*${renderLabel(emp)} - ${renderLabel(emp, 'end')} | ${emp.location || ''}*\n\n`;
       // description is nullable; interpolating it raw put a bare "null" between the dates and the next job.
       if (emp.description) markdown += `${emp.description}\n\n`;
     }
