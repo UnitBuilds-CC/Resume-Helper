@@ -172,4 +172,26 @@ describe('block-store', () => {
     const cleared = updateBlock(db, block.id, { system_ids: [] }) as any;
     expect(cleared.system_ids).toEqual([]);
   });
+
+  it('reads a SQLite-shaped is_generic the same way on create and on update', async () => {
+    const { createBlock, updateBlock } = await stores().then(([, , , block]) => block);
+    // The UI sends false; an MCP or curl client sends 0. create compared with `=== false` while update
+    // used truthiness, so one payload meant generic on create and scoped on update.
+    const zero = createBlock(db, { title: 'Scoped zero', content: 'Owned one system.', is_generic: 0 }) as any;
+    expect(zero.is_generic).toBe(false);
+
+    const stringZero = createBlock(db, { title: 'Scoped string', content: 'Owned one system.', is_generic: '0' }) as any;
+    expect(stringZero.is_generic).toBe(false);
+
+    const explicitTrue = createBlock(db, { title: 'Shared', content: 'Owned one system.', is_generic: 1 }) as any;
+    expect(explicitTrue.is_generic).toBe(true);
+
+    // Nothing sent still means generic, so the default did not move with the fix.
+    const defaulted = createBlock(db, { title: 'Defaulted', content: 'No scope given.' }) as any;
+    expect(defaulted.is_generic).toBe(true);
+
+    const switched = updateBlock(db, zero.id, { is_generic: 1 }) as any;
+    expect(switched.is_generic).toBe(true);
+    expect((updateBlock(db, zero.id, { is_generic: 0 }) as any).is_generic).toBe(false);
+  });
 });

@@ -142,6 +142,15 @@ export function saveBlockLinks(
   write();
 }
 
+/**
+ * The UI sends a JSON boolean, a SQLite-shaped client sends 0/1. create compared with `=== false`
+ * while update used truthiness, so `is_generic: 0` stored true on create and false on update.
+ * Absent means generic, which is the safe default for a block nobody scoped.
+ */
+function isGenericFlag(value: unknown): boolean {
+  return !(value === false || value === 0 || value === '0' || value === '' || value === 'false');
+}
+
 export function createBlock(db: Database.Database, input: BlockInput) {
   if (typeof input.title !== 'string' || !input.title.trim()) throw new StoreError('title is required');
   if (typeof input.content !== 'string' || !input.content.trim()) throw new StoreError('content is required');
@@ -158,7 +167,7 @@ export function createBlock(db: Database.Database, input: BlockInput) {
 
   const created = db.transaction(() => {
     const result = db.prepare('INSERT INTO blocks (title, content, is_generic, target_companies) VALUES (?, ?, ?, ?)')
-      .run(input.title, input.content, input.is_generic === false ? 0 : 1, String(input.target_companies ?? ''));
+      .run(input.title, input.content, isGenericFlag(input.is_generic) ? 1 : 0, String(input.target_companies ?? ''));
     const blockId = Number(result.lastInsertRowid);
     writeSkills(db, blockId, input.skills);
     relink(db, 'block_employment', 'employment_id', blockId, employmentIds);
@@ -183,7 +192,7 @@ export function updateBlock(db: Database.Database, id: number, input: BlockInput
   ).run(
     typeof input.title === 'string' ? input.title : null,
     typeof input.content === 'string' ? input.content : null,
-    input.is_generic === undefined ? null : (input.is_generic ? 1 : 0),
+    input.is_generic === undefined ? null : (isGenericFlag(input.is_generic) ? 1 : 0),
     input.target_companies === undefined ? null : String(input.target_companies),
     id
   );
