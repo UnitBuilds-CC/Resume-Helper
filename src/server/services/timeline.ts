@@ -36,10 +36,12 @@ export function parseDate(value: unknown, label: string, problems: string[]): { 
 /** The label a human should see: "2024", "April 2025", or the full day. */
 export function renderDate(iso: string | null | undefined, endDate: string | null | undefined, precision: DatePrecision = 'day'): string {
   if (!iso) return 'Present';
-  const [y, m] = iso.split('-').map(Number);
+  const [y, m, d] = iso.split('-').map(Number);
   if (precision === 'year') return String(y);
   if (precision === 'month') return MONTH_NAMES[m - 1] + ' ' + y;
-  return MONTH_NAMES[m - 1] + ' ' + iso;
+  // Day precision has to name the day. This branch used to glue the month name onto the whole ISO
+  // string, so a record entered as 2020-01-01 exported to a recruiter as "January 2020-01-01".
+  return d ? MONTH_NAMES[m - 1] + ' ' + d + ', ' + y : MONTH_NAMES[m - 1] + ' ' + y;
 }
 
 const YEAR_ONLY = /^(19|20)\d{2}$/;

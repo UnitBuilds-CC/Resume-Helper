@@ -49,7 +49,10 @@ describe('renderDate', () => {
     const { renderDate } = await timeline();
     expect(renderDate('2024-12-31', null, 'year')).toBe('2024');
     expect(renderDate('2025-04-01', null, 'month')).toBe('April 2025');
-    expect(renderDate('2025-04-17', null, 'day')).toBe('April 2025-04-17');
+    // This asserted 'April 2025-04-17', which is a month name glued onto a whole ISO string: no
+    // precision level was allowed to render that way, and day is the default a full date gets.
+    expect(renderDate('2025-04-17', null, 'day')).toBe('April 17, 2025');
+    expect(renderDate('2020-01-01', null, 'day')).toBe('January 1, 2020');
     expect(renderDate(null, null, 'month')).toBe('Present');
   });
 });
