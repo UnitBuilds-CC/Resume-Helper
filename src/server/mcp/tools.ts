@@ -144,12 +144,13 @@ export function registerTools(server: McpServer) {
       system_ids: z.array(z.number()).optional().describe('Array of system IDs to include (optional)'),
       include_education: z.boolean().optional().describe('Include education section (default: true)'),
       include_employment: z.boolean().optional().describe('Include employment section (default: true)'),
+      acknowledge: z.string().optional().describe('Pass "confirmed_change" to store a CV whose prose asserts a date no employment, education or project record supports. Fix the records instead when you can.'),
     },
-    async ({ job_posting_id, block_ids, system_ids, include_education = true, include_employment = true }) => {
+    async ({ job_posting_id, block_ids, system_ids, include_education = true, include_employment = true, acknowledge }) => {
       // The layout moved to cv-assembly.ts so the desktop app can compile a CV without an AI client,
       // and so the tool and POST /api/compiled-cvs/assemble cannot grow different templates.
       return asToolResult(() => {
-        const saved = assembleCv(db, { job_posting_id, block_ids, system_ids, include_education, include_employment });
+        const saved = assembleCv(db, { job_posting_id, block_ids, system_ids, include_education, include_employment, acknowledge });
         return {
           compiled_cv: saved,
           blocks_used: saved.blocks_used,

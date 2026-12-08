@@ -9,6 +9,9 @@ export interface AssemblyChoice {
   system_ids?: number[];
   include_education?: boolean;
   include_employment?: boolean;
+  // Forwarded to the store's grounding check. Without it an ungrounded block made assembly return
+  // "resend with acknowledge" to a caller that had already sent it, with no way out.
+  acknowledge?: unknown;
 }
 
 /** Dates in a CV are rendered from the record and its declared precision, never copied from prose. */
@@ -67,7 +70,7 @@ export function assembleCv(db: Database.Database, choice: AssemblyChoice) {
     for (const sys of systems) {
       markdown += `### ${sys.name}\n`;
       if (sys.industry) markdown += `*${sys.industry}*\n\n`;
-      markdown += `${sys.description}\n\n`;
+      if (sys.description) markdown += `${sys.description}\n\n`;
       if (sys.notes) markdown += `*${sys.notes}*\n\n`;
     }
   }
@@ -85,7 +88,8 @@ export function assembleCv(db: Database.Database, choice: AssemblyChoice) {
     for (const emp of employment) {
       markdown += `### ${emp.title} — ${emp.company}\n`;
       markdown += `*${renderLabel(emp)} | ${emp.location || ''}*\n\n`;
-      markdown += `${emp.description}\n\n`;
+      // description is nullable; interpolating it raw put a bare "null" between the dates and the next job.
+      if (emp.description) markdown += `${emp.description}\n\n`;
     }
   }
 
@@ -99,6 +103,10 @@ export function assembleCv(db: Database.Database, choice: AssemblyChoice) {
     }
   }
 
-  const saved = createCompiledCv(db, { job_posting_id: job.id, content: markdown }) as { id: number; version: number };
+  const saved = createCompiledCv(db, {
+    job_posting_id: job.id,
+    content: markdown,
+    acknowledge: choice.acknowledge,
+  }) as { id: number; version: number };
   return { ...saved, blocks_used: blocks.length, systems_used: systems.length };
 }

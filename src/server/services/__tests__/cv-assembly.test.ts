@@ -69,4 +69,45 @@ describe('assembleCv', () => {
     const textWithout = (db.prepare('SELECT content FROM compiled_cvs WHERE id = ?').get(withoutJob.id) as any).content;
     expect(textWithout).not.toContain('## Professional Experience');
   });
+
+  // Last in the file on purpose: the employment row turns grounding on for the shared database, and the
+  // tests above were written while there were no periods to contradict.
+  it('forwards acknowledge, so a refused assembly has the way out it advertises', async () => {
+    const { assembleCv, createJobPosting, createBlock } = await mods();
+    const posting = (createJobPosting(db, { title: 'Engineer', company: 'Epsilon', content: 'Builds.' }) as any).id as number;
+    db.prepare('INSERT INTO employment (company, title, start_date, end_date) VALUES (?,?,?,?)')
+      .run('Fictional Systems CC', 'Engineer', '2020-01-01', '2021-12-31');
+
+    // Acknowledged on the way in, so the block itself is stored; the CV that repeats it is the second test.
+    const stale = (createBlock(db, {
+      title: 'Earlier work', content: 'Delivered the gateway in 2016.', acknowledge: 'confirmed_change',
+    }) as any).id as number;
+
+    // createCompiledCv grounds the assembled markdown, and dropping the field here made the refusal
+    // tell the caller to resend with acknowledge to a caller that had already sent it.
+    expect(() => assembleCv(db, { job_posting_id: posting, block_ids: [stale] })).toThrow(/2016/);
+
+    const saved = assembleCv(db, {
+      job_posting_id: posting, block_ids: [stale], acknowledge: 'confirmed_change',
+    }) as any;
+    expect(saved.id).toBeGreaterThan(0);
+    const text = (db.prepare('SELECT content FROM compiled_cvs WHERE id = ?').get(saved.id) as any).content;
+    expect(text).toContain('Delivered the gateway in 2016.');
+  });
+
+  it('never writes a bare null into the CV, and renders a day-precision date as a date', async () => {
+    const { assembleCv, createJobPosting, createBlock } = await mods();
+    const posting = (createJobPosting(db, { title: 'Engineer', company: 'Zeta', content: 'Builds.' }) as any).id as number;
+    const block = (createBlock(db, { title: 'Clean block', content: 'No dates here at all.' }) as any).id as number;
+    db.prepare('INSERT INTO employment (company, title, start_date, end_date, start_precision, description) VALUES (?,?,?,?,?,?)')
+      .run('Fictional Systems CC', 'Engineer', '2020-01-01', null, 'day', null);
+
+    const cv = assembleCv(db, { job_posting_id: posting, block_ids: [block] }) as any;
+    const text = (db.prepare('SELECT content FROM compiled_cvs WHERE id = ?').get(cv.id) as any).content;
+    // description is nullable and every neighbour on the line was guarded, so a missing one exported
+    // a standalone "null" paragraph into the PDF a recruiter opens.
+    expect(text).not.toMatch(/^null$/m);
+    expect(text).toContain('January 1, 2020');
+    expect(text).not.toMatch(/[A-Z][a-z]+ 20\d{2}-\d{2}-\d{2}/);
+  });
 });
