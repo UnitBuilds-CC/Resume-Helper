@@ -8,6 +8,11 @@ set -euo pipefail
 
 status=0
 PII='[I]an [V]isser|[i]an@[u]nitbuilds|\+[2]64 ?81 ?350|[H]e[n]ties Bay'
+# Employers and clients are personal data too. This guard only knew about the person, so a test
+# fixture naming a real employer with a real start date sat in the public repo through the commit
+# whose subject was "Keep real employers and personal details out of test fixtures".
+# \b on the product name so it cannot match "revocation" or similar.
+EMPLOYERS='\b[C]o[Ll]ab\b|\b[K]obus [V]isser\b|\b[K]VB\b|\b[R]evo\b|\b[N]MMU\b|\b[N]elson [M]andela\b|\b[A]nyip\b'
 CV_ARTIFACTS='[i]an_visser|_[C]V\.(md|pdf|docx)$|_[C]overLetter\.|_[A]nswers\.md$|^cv[-0-9v]*\.md$|^cv[0-9]+_draft'
 
 echo "== tracked files that look like CV artifacts"
@@ -19,9 +24,11 @@ else
   echo "ok: none"
 fi
 
-echo "== personal identifiers inside tracked text"
-if hits=$(git grep -I -l -E "$PII" -- . 2>/dev/null); then
-  echo "FAIL: tracked content contains personal identifiers"
+echo "== personal identifiers and employer names inside tracked text"
+if hits=$(git grep -I -l -E "$PII|$EMPLOYERS" -- . 2>/dev/null); then
+  echo "FAIL: tracked content contains personal or employer identifiers"
+  # File names only. Printing the matching line would make this script the thing that leaks it,
+  # which is the same reason the patterns above bracket their first letter.
   echo "$hits" | sed 's/^/    /'
   status=1
 else

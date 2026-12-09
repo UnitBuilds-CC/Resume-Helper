@@ -60,7 +60,7 @@ describe('renderDate', () => {
 describe('extractClaims', () => {
   it('finds the dates a paragraph asserts, without double counting a month-name year', async () => {
     const { extractClaims } = await timeline();
-    const claims = extractClaims('At CoLab, April 2025 to September 2026, remote since 2020.');
+    const claims = extractClaims('At Sample Works CC, April 2025 to September 2026, remote since 2020.');
     const texts = claims.map((c) => c.text);
     expect(texts).toContain('April 2025');
     expect(texts).toContain('September 2026');
@@ -105,12 +105,12 @@ describe('checkTimeline', () => {
   it('reports overlap as a note, including a role that is still open', async () => {
     const { checkTimeline } = await timeline();
     const rows = [
-      row({ id: 1, company: 'CoLab', start_date: '2025-04-01', end_date: '2026-09-01' }),
-      row({ id: 2, company: 'Own CC', start_date: '2026-05-01', end_date: null }),
+      row({ id: 1, company: 'Sample Works CC', start_date: '2025-04-01', end_date: '2026-09-01' }),
+      row({ id: 2, company: 'Fictional Systems CC', start_date: '2026-05-01', end_date: null }),
     ];
     const result = checkTimeline(rows, '2026-11-27');
     expect(result.problems).toEqual([]);
-    expect(result.notes.join(' ')).toMatch(/CoLab\) overlaps #2 \(Own CC/);
+    expect(result.notes.join(' ')).toMatch(/Sample Works CC\) overlaps #2 \(Fictional Systems CC/);
   });
 
   it('flags a year-precision end that is not stored as the year end', async () => {
