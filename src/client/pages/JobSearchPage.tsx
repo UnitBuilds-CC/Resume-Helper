@@ -1,5 +1,6 @@
 import { api } from '../hooks/api';
 import { useState } from 'react';
+import { useToast } from '../components/Toast';
 
 interface JobResult {
   title: string;
@@ -10,12 +11,39 @@ interface JobResult {
   source: string;
   posted_date?: string;
   tags?: string[];
+  category?: string;
+  salary?: string;
 }
 
+interface SourceReport {
+  source: string;
+  label: string;
+  status: 'ok' | 'empty' | 'failed' | 'unknown';
+  count: number;
+  ms: number;
+  error?: string;
+}
+
+const ALL_SOURCES = ['remoteok', 'weworkremotely', 'hnwhohiring', 'remotive', 'arbeitnow', 'rustjobs', 'letsgerrusty'];
+const SOURCE_LABELS: Record<string, string> = {
+  remoteok: 'Remote OK',
+  weworkremotely: 'We Work Remotely',
+  hnwhohiring: 'HN Who is Hiring',
+  remotive: 'Remotive',
+  arbeitnow: 'Arbeitnow',
+  rustjobs: 'RustJobs (Rust only)',
+  letsgerrusty: "Let's Get Rusty (Rust only)",
+};
+
 export default function JobSearchPage() {
+  const { toast } = useToast();
   const [search, setSearch] = useState('');
-  const [sources, setSources] = useState({ remoteok: true, weworkremotely: true, rustjobs: true, hnwhohiring: true, letsgerrusty: true });
+  const [sources, setSources] = useState<Record<string, boolean>>(
+    Object.fromEntries(ALL_SOURCES.map((k) => [k, true])),
+  );
   const [results, setResults] = useState<JobResult[]>([]);
+  const [report, setReport] = useState<SourceReport[]>([]);
+  const [tookMs, setTookMs] = useState(0);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
   const [importing, setImporting] = useState<Set<number>>(new Set());
@@ -26,15 +54,36 @@ export default function JobSearchPage() {
     setSearched(true);
     setImported(new Set());
     const activeSources = Object.entries(sources).filter(([, v]) => v).map(([k]) => k).join(',');
+    if (!activeSources) {
+      toast('Pick at least one job board', 'error');
+      setLoading(false);
+      return;
+    }
     try {
       const params = new URLSearchParams();
       if (search) params.set('search', search);
-      if (activeSources) params.set('sources', activeSources);
+      params.set('sources', activeSources);
       const res = await api(`/api/job-search/search?${params}`);
-      const data = await res.json();
+      // api() hands back the raw Response; a 5xx used to fall into the catch and look like a network
+      // failure while a JSON error body looked like "no jobs".
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
+        setResults([]);
+        setReport([]);
+        toast(data?.error ?? `Search failed (${res.status})`, 'error');
+        return;
+      }
       setResults(data.jobs || []);
+      setReport(data.sources || []);
+      setTookMs(data.took_ms || 0);
+      const failed = (data.sources || []).filter((s: SourceReport) => s.status === 'failed');
+      if (failed.length) {
+        toast(`${failed.map((s: SourceReport) => s.label).join(', ')} did not respond`, 'error');
+      }
     } catch {
       setResults([]);
+      setReport([]);
+      toast('Could not reach the job boards', 'error');
     }
     setLoading(false);
   }
@@ -122,32 +171,53 @@ export default function JobSearchPage() {
           </button>
         </div>
         <div className="flex gap-4 flex-wrap">
-          <label className="flex items-center gap-2 text-sm text-sapphire-600 cursor-pointer">
-            <input type="checkbox" checked={sources.remoteok} onChange={e => setSources({ ...sources, remoteok: e.target.checked })} className="rounded border-cream-300 text-teal-500 focus:ring-teal-500" />
-            Remote OK
-          </label>
-          <label className="flex items-center gap-2 text-sm text-sapphire-600 cursor-pointer">
-            <input type="checkbox" checked={sources.weworkremotely} onChange={e => setSources({ ...sources, weworkremotely: e.target.checked })} className="rounded border-cream-300 text-teal-500 focus:ring-teal-500" />
-            We Work Remotely
-          </label>
-          <label className="flex items-center gap-2 text-sm text-sapphire-600 cursor-pointer">
-            <input type="checkbox" checked={sources.rustjobs} onChange={e => setSources({ ...sources, rustjobs: e.target.checked })} className="rounded border-cream-300 text-teal-500 focus:ring-teal-500" />
-            RustJobs
-          </label>
-          <label className="flex items-center gap-2 text-sm text-sapphire-600 cursor-pointer">
-            <input type="checkbox" checked={sources.hnwhohiring} onChange={e => setSources({ ...sources, hnwhohiring: e.target.checked })} className="rounded border-cream-300 text-teal-500 focus:ring-teal-500" />
-            HN Who is Hiring
-          </label>
-          <label className="flex items-center gap-2 text-sm text-sapphire-600 cursor-pointer">
-            <input type="checkbox" checked={sources.letsgerrusty} onChange={e => setSources({ ...sources, letsgerrusty: e.target.checked })} className="rounded border-cream-300 text-teal-500 focus:ring-teal-500" />
-            Let's Get Rusty
-          </label>
+          {ALL_SOURCES.map((key) => (
+            <label key={key} className="flex items-center gap-2 text-sm text-sapphire-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={sources[key]}
+                onChange={e => setSources({ ...sources, [key]: e.target.checked })}
+                className="rounded border-cream-300 text-teal-500 focus:ring-teal-500"
+              />
+              {SOURCE_LABELS[key] ?? key}
+            </label>
+          ))}
         </div>
+
+        {searched && !loading && report.length > 0 && (
+          <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t border-cream-200">
+            {report.map((s) => (
+              <span
+                key={s.source}
+                title={s.error ?? undefined}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium ${
+                  s.status === 'ok' ? 'bg-teal-50 text-teal-700'
+                    : s.status === 'empty' ? 'bg-cream-100 text-sapphire-400'
+                    : 'bg-terra-50 text-terra-700'
+                }`}
+              >
+                {s.label}: {s.status === 'failed' ? 'unreachable' : s.status === 'unknown' ? 'unknown source' : `${s.count}`}
+                {s.status === 'ok' && ` · ${s.ms}ms`}
+              </span>
+            ))}
+            <span className="text-xs text-sapphire-400 self-center">{tookMs}ms total</span>
+          </div>
+        )}
       </div>
 
       {searched && !loading && results.length === 0 && (
         <div className="card p-8 text-center">
-          <p className="text-sapphire-400">No jobs found. Try different search terms or sources.</p>
+          {report.some((s) => s.status === 'failed' || s.status === 'unknown') ? (
+            <>
+              <p className="text-terra-700 font-medium mb-1">Some boards did not answer.</p>
+              <p className="text-sapphire-400 text-sm">
+                {report.filter((s) => s.status === 'failed' || s.status === 'unknown')
+                  .map((s) => `${s.label}: ${s.error ?? 'no response'}`).join('  ·  ')}
+              </p>
+            </>
+          ) : (
+            <p className="text-sapphire-400">No listings matched. Every selected board answered but returned nothing — try fewer words, or more sources.</p>
+          )}
         </div>
       )}
 
