@@ -1,5 +1,6 @@
 import type { CompiledCV, JobPosting, TemplateCV, System, Block, Education, Employment, Recommendation, RedFlag } from '../../shared/types.js';
 import { DIMENSION_WEIGHTS, recomputeOverall } from './red-team-rubric.js';
+import { extractSkillKeywords, mentionsSkill } from './skill-vocabulary.js';
 
 interface DimensionEvaluation {
   dimension_name: string;
@@ -29,7 +30,10 @@ export function evaluateRedTeam(
   systems: System[],
   blocks: Block[]
 ): RedTeamEvaluationResult {
-  const jobKeywords = extractKeywords(jobPosting.content);
+  // Restricted to the skill vocabulary. This used to rank every word in the posting by raw
+  // frequency, so a listing's "required skills" came out as `across`, `faster`, `work`, `ll`, `re`
+  // while tokio, socks5, quic and tls - the actual requirements - never appeared.
+  const jobKeywords = extractSkillKeywords(`${jobPosting.title || ''} ${jobPosting.content || ''}`);
   
   const dimensions: DimensionEvaluation[] = [
     scoreTechnicalSkills(compiledCv, jobKeywords, blocks),
@@ -60,24 +64,6 @@ export function evaluateRedTeam(
   };
 }
 
-function extractKeywords(text: string): string[] {
-  const stopWords = new Set(['the', 'a', 'an', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by', 'is', 'are', 'was', 'were', 'be', 'been', 'being', 'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would', 'could', 'should', 'may', 'might', 'must', 'can', 'this', 'that', 'these', 'those', 'i', 'you', 'he', 'she', 'it', 'we', 'they', 'me', 'him', 'her', 'us', 'them', 'my', 'your', 'his', 'its', 'our', 'their', 'as', 'from', 'up', 'down', 'out', 'off', 'over', 'under', 'again', 'further', 'then', 'once']);
-  
-  const words = text.toLowerCase().match(/\b[a-z]{3,}\b/g) || [];
-  const frequency: Record<string, number> = {};
-  
-  for (const word of words) {
-    if (!stopWords.has(word)) {
-      frequency[word] = (frequency[word] || 0) + 1;
-    }
-  }
-  
-  return Object.entries(frequency)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 50)
-    .map(([word]) => word);
-}
-
 function scoreTechnicalSkills(compiledCv: CompiledCV, jobKeywords: string[], blocks: Block[]): DimensionEvaluation {
   const cvText = compiledCv.content.toLowerCase();
   const strengths: string[] = [];
@@ -91,7 +77,9 @@ function scoreTechnicalSkills(compiledCv: CompiledCV, jobKeywords: string[], blo
   const matchedSkills: string[] = [];
   
   for (const keyword of jobKeywords.slice(0, 20)) {
-    if (cvText.includes(keyword) || allSkills.some(s => s.includes(keyword))) {
+    // Whole-token, never substring: `go` matching `google` and `rust` matching `trusted` both
+    // credited the CV for skills it never claimed.
+    if (mentionsSkill(cvText, keyword) || allSkills.some((s) => mentionsSkill(s, keyword))) {
       matchCount++;
       matchedSkills.push(keyword);
     }
@@ -104,7 +92,7 @@ function scoreTechnicalSkills(compiledCv: CompiledCV, jobKeywords: string[], blo
     evidence.push(...matchedSkills.slice(0, 5).map(s => `Found: ${s}`));
   }
   
-  const missingKeywords = jobKeywords.slice(0, 10).filter(k => !cvText.includes(k));
+  const missingKeywords = jobKeywords.slice(0, 10).filter((k) => !mentionsSkill(cvText, k));
   if (missingKeywords.length > 0) {
     gaps.push(`Missing keywords: ${missingKeywords.slice(0, 3).join(', ')}`);
   }
@@ -125,27 +113,25 @@ function scoreExperienceRelevance(employment: Employment[], jobKeywords: string[
   const gaps: string[] = [];
   const evidence: string[] = [];
   
-  let totalScore = 0;
+  const considered = jobKeywords.slice(0, 15);
+  const covered = new Set<string>();
   let matchCount = 0;
-  
+
   for (const emp of employment) {
-    const empText = `${emp.title || ''} ${emp.description || ''}`.toLowerCase();
-    let empMatches = 0;
-    
-    for (const keyword of jobKeywords.slice(0, 15)) {
-      if (empText.includes(keyword)) {
-        empMatches++;
-      }
-    }
-    
-    if (empMatches > 0) {
-      totalScore += empMatches;
+    const empText = `${emp.title || ''} ${emp.description || ''}`;
+    const empMatches = considered.filter((keyword) => mentionsSkill(empText, keyword));
+
+    if (empMatches.length > 0) {
+      empMatches.forEach((keyword) => covered.add(keyword));
       matchCount++;
-      evidence.push(`${emp.title} at ${emp.company}: ${empMatches} keyword matches`);
+      evidence.push(`${emp.title} at ${emp.company}: ${empMatches.length} keyword matches`);
     }
   }
-  
-  const score = employment.length > 0 ? Math.min(100, Math.round((totalScore / (employment.length * 5)) * 100)) : 0;
+
+  // How much of the role the career covers, counted once per requirement. The old denominator was
+  // employment.length * 5, so every additional employer diluted the score - a longer career scored
+  // lower than a short one for having more rows to divide by.
+  const score = considered.length ? Math.min(100, Math.round((covered.size / considered.length) * 100)) : 0;
   
   if (matchCount > 0) {
     strengths.push(`${matchCount} relevant positions found`);

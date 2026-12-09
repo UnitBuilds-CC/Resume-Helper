@@ -55,3 +55,53 @@ describe('red-team-evaluator agrees with red-team-rubric', () => {
     expect(redDim.score).toBeLessThanOrEqual(100);
   });
 });
+
+const dim = (r: ReturnType<typeof evaluateRedTeam>, name: string) => r.dimensions.find((d) => d.dimension_name === name)!;
+
+describe('experience relevance is coverage, not matches per employer', () => {
+  const role = { ...posting, content: 'Rust, tokio, TCP and QUIC. Async systems work across a fast-moving team.' } as any;
+  const relevant = { id: 1, company: 'Fictional Systems CC', title: 'Software Engineer', start_date: 'January 2024', end_date: 'December 2025', location: 'Elsewhere', description: 'Rust and tokio services.', details: null, sort_order: 0 } as any;
+  const unrelated = { id: 2, company: 'Sample Retail', title: 'Bookkeeper', start_date: 'January 2020', end_date: 'December 2023', location: 'Elsewhere', description: 'Accounts and payroll.', details: null, sort_order: 1 } as any;
+
+  const score = (rows: any[]) => dim(evaluateRedTeam(cv, role, templateCv, [], rows, [], []), 'experience_relevance').score;
+
+  it('does not fall when another employer is added', () => {
+    // The old denominator was employment.length * 5, so a second row diluted the first even though
+    // it added no false claim. Longer careers scored lower for having more history.
+    expect(score([relevant])).toBe(score([relevant, unrelated]));
+    expect(score([relevant, unrelated])).toBe(score([relevant, unrelated, unrelated]));
+  });
+
+  it('rises when a new employer covers a requirement the career did not previously cover', () => {
+    const quic = { id: 3, company: 'Other CC', title: 'Engineer', start_date: 'January 2022', end_date: 'December 2023', location: 'Elsewhere', description: 'QUIC and TCP load balancing.', details: null, sort_order: 2 } as any;
+    expect(score([relevant, quic])).toBeGreaterThan(score([relevant]));
+  });
+});
+
+describe('keywords come from the skill vocabulary, not from word frequency', () => {
+  const glue = { ...posting, content: 'We work across a fast moving team and design faster delivery, reporting monthly profit-sharing.' } as any;
+  const real = { ...posting, content: 'Rust with tokio, SOCKS5, QUIC, gRPC and Prometheus.' } as any;
+
+  it('does not treat English glue as requirements', () => {
+    const r = evaluateRedTeam(cv, glue, templateCv, [], employment, [], []);
+    const gaps = dim(r, 'technical_skills').gaps.join(' ');
+    for (const noise of ['across', 'faster', 'work', 'monthly', 'profit-sharing']) {
+      expect(gaps).not.toContain(noise);
+    }
+  });
+
+  it('does see the technologies a listing actually names', () => {
+    const r = evaluateRedTeam(cv, real, templateCv, [], employment, [], []);
+    const gaps = dim(r, 'technical_skills').gaps.join(' ');
+    expect(gaps).toContain('tokio');
+    expect(gaps).toContain('socks5');
+  });
+
+  it('matches whole words, so trusted is not rust and google is not go', () => {
+    const trustedCv = { ...cv, content: 'A trusted partner for trustworthy enterprise sales.' } as any;
+    const r = evaluateRedTeam(trustedCv, real, templateCv, [], employment, [], []);
+    const matched = dim(r, 'technical_skills').strengths.join(' ');
+    expect(dim(r, 'technical_skills').score).toBe(0);
+    expect(matched).not.toMatch(/rust/);
+  });
+});
