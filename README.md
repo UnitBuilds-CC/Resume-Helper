@@ -34,6 +34,29 @@ is **refused**, not stored, until the write is resent with `acknowledge="confirm
 because prose drifting away from the employment record was the single most repeated defect in this project's
 history. Overlapping periods are reported as notes, never refused: running a company while employed was true.
 
+## Job boards
+
+`GET /api/job-search/search` (and the `search_jobs` MCP tool) queries seven boards:
+
+| key | board | notes |
+|---|---|---|
+| `remoteok` | Remote OK | |
+| `weworkremotely` | We Work Remotely | four category feeds; rate limits itself |
+| `hnwhohiring` | HN Who is Hiring | the current month's thread |
+| `remotive` | Remotive | |
+| `arbeitnow` | Arbeitnow | |
+| `rustjobs` | RustJobs | Rust-only board |
+| `letsgerrusty` | Let's Get Rusty | Rust-only board (also accepted: `letsgetrusty`) |
+
+Search terms match **whole words, all required**: `rust` finds "Senior Rust Engineer" and not
+"trusted partner", and `senior rust` will not return a Rust intern role. Tags on each result are
+read from the listing against a ~230-term vocabulary, so a Go listing says Go because it named
+golang, not because the prose contained the word "go".
+
+Every response carries a per-board report. A board that failed says `failed` with its error, and a
+429 is distinguished from a moved URL, because returning an empty list for a dead source is how a
+broken scraper looked like a quiet one. `GET /api/job-search/sources` lists the valid keys.
+
 ## Desktop App vs Development
 
 ### Desktop App (Recommended)
