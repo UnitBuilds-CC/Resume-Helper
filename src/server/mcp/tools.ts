@@ -663,29 +663,44 @@ export function registerTools(server: McpServer) {
   // 16. search_jobs
   server.tool(
     'search_jobs',
-    'Search for jobs on job boards (Remote OK, We Work Remotely)',
+    'Search live job boards for postings. Whole-word matching, so "rust" no longer returns listings that merely contain "trusted". Returns a per-source report: a board that failed says so instead of contributing zero.',
     {
-      search: z.string().optional().describe('Search term (e.g., "Rust", "React", "Remote")'),
-      sources: z.array(z.string()).optional().describe('Job board sources (remoteok, weworkremotely)'),
+      search: z.string().optional().describe('Terms to match, all required as whole words (e.g. "rust", "senior rust", "react typescript"). Omit to list everything.'),
+      sources: z.array(z.string()).optional().describe('Board keys: remoteok, weworkremotely, hnwhohiring, remotive, arbeitnow, rustjobs, letsgerrusty. The last two are Rust-only boards. Defaults to all seven.'),
+      limit: z.number().optional().describe('Maximum jobs to return (default 20)'),
     },
-    async ({ search, sources }) => {
-      // Import the job scraper dynamically
-      const { findJobs } = await import('../services/job-scraper.js');
-      
-      const sourcesList = sources || ['remoteok', 'weworkremotely'];
-      const jobs = await findJobs(search, sourcesList);
-      
-      return { 
-        content: [{ 
-          type: 'text', 
+    async ({ search, sources, limit }) => {
+      const { findJobs, DEFAULT_SOURCES } = await import('../services/job-scraper.js');
+
+      const sourcesList = sources?.length ? sources : DEFAULT_SOURCES;
+      const cap = limit ?? 20;
+      const outcome = await findJobs(search, sourcesList, { limit: cap });
+
+      // The report is the point: without it, "0 jobs" from four failing boards looks identical to
+      // "0 jobs" from a board that genuinely had nothing.
+      const failed = outcome.sources.filter((s) => s.status === 'failed');
+      const unknown = outcome.sources.filter((s) => s.status === 'unknown');
+
+      return {
+        content: [{
+          type: 'text',
           text: JSON.stringify({
-            count: jobs.length,
-            jobs: jobs.slice(0, 20), // Return first 20 jobs
+            count: outcome.jobs.length,
+            returned: Math.min(outcome.jobs.length, cap),
+            jobs: outcome.jobs.slice(0, cap),
             search: search || null,
-            sources: sourcesList,
-            message: jobs.length > 20 ? `Found ${jobs.length} jobs, showing first 20` : `Found ${jobs.length} jobs`
-          }, null, 2) 
-        }] 
+            took_ms: outcome.took_ms,
+            sources: outcome.sources,
+            warning: failed.length
+              ? `${failed.map((f) => `${f.source}: ${f.error}`).join('; ')}`
+              : unknown.length
+                ? unknown.map((u) => u.error).join('; ')
+                : undefined,
+            message: outcome.jobs.length > cap
+              ? `Found ${outcome.jobs.length} matching postings across ${outcome.sources.filter((s) => s.status === 'ok').length} boards; showing the first ${cap}.`
+              : `Found ${outcome.jobs.length} matching postings across ${outcome.sources.filter((s) => s.status === 'ok').length} of ${outcome.sources.length} boards.`,
+          }, null, 2)
+        }]
       };
     }
   );
