@@ -88,7 +88,9 @@ export function checkRequiredSections(content: string): ValidationResult[] {
 
   const hasSummary = headings.some(h => h.includes('summary') || h.includes('objective') || h.includes('profile'))
     || text.includes('summary') || text.includes('objective');
-  const hasSkills = headings.some(h => h.includes('skill') || h.includes('technologies') || h.includes('stack'))
+  // 'systems' is accepted because CVs stored before the assembler heading was renamed
+  // carry "## Technical Systems"; rejecting that reports no skills section on a CV that has one.
+  const hasSkills = headings.some(h => h.includes('skill') || h.includes('technologies') || h.includes('stack') || h.includes('systems'))
     || text.includes('languages:') || text.includes('skills:');
   const hasExperience = headings.some(h => h.includes('experience') || h.includes('project') || h.includes('work'))
     || text.includes('experience') || text.includes('project');

@@ -125,6 +125,26 @@ An engineer.
     expect(expCheck?.status).toBe('warning');
   });
 
+  it('detects "Technical Systems" as a skills section', () => {
+    // CVs stored before the heading was renamed carry this label. Reporting them
+    // as having no skills section fails a CV that plainly has one.
+    const content = `# Jane Doe
+
+## Summary
+Engineer.
+
+## Technical Systems
+### Rust
+Systems work.
+
+## Experience
+- Built things
+`;
+    const results = checkRequiredSections(content);
+    const skillsCheck = results.find(r => r.check === 'Skills Section');
+    expect(skillsCheck?.status).toBe('pass');
+  });
+
   it('detects "Technologies" as a skills section', () => {
     const content = `# Jane Doe
 
